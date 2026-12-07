@@ -189,6 +189,11 @@ table.wide td:nth-child(2){min-width:220px}
 ul.an{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px}
 .acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .saved{display:flex;flex-direction:column;gap:12px}
+.imp{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.imp .f{flex:1;min-width:240px}
+.prow{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.prow .f{min-width:130px}.prow .f.w{flex:1;min-width:200px}
+#impView,#tblView{display:flex;flex-direction:column;gap:12px}#impView[hidden],#tblView[hidden]{display:none}
+table.t1 td:first-child{min-width:230px}
+table.tb td input.pr{width:96px}table.tb td input.nm{width:150px}table.tb td.mk2{white-space:nowrap;font-weight:700}table.tb tr.off td{opacity:.55}
 .saved[hidden]{display:none}
 #profitPane>.f{max-width:420px}
 </style>
@@ -207,8 +212,41 @@ ul.an{margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:colu
     <div id="histView">
       <input type="search" id="svq" placeholder="Поиск по юр. лицу или клиенту" aria-label="Поиск по юр. лицу или клиенту">
       <p class="hint" id="dbNote" hidden>Облачное хранилище недоступно в этом окне: история не сохраняется.</p>
+      <div class="imp"><label class="f" for="impFile">Загрузить старые КП (PDF)<input type="file" id="impFile" accept=".pdf,application/pdf" multiple></label><p class="status" id="impSt" role="status"></p></div>
+      <p class="hint">Можно выбрать сразу несколько PDF. Перед сохранением вы увидите, какие позиции распознались, и сможете поправить соответствие и цену.</p>
       <div id="hist"></div>
       <p class="hint">Клиенты сгруппированы по юр. лицу. У каждого КП можно оформить заказ: цена за пог. м умножается на длину и количество. КП, заказы и расчёты хранятся в облаке и видны на любом устройстве.</p>
+    </div>
+    <div id="impView" hidden>
+      <div class="ordtop"><button type="button" class="btn alt sm" id="impBack">← К истории</button><b id="impTitle"></b></div>
+      <div class="prow">
+        <label class="f w" for="iClient">Клиент<input type="text" id="iClient"></label>
+        <label class="f w" for="iCo">Юридическое лицо<input type="text" id="iCo" placeholder="ИП / ООО …"></label>
+        <label class="f" for="iDate">Дата КП<input type="text" id="iDate" placeholder="дд.мм.гггг"></label>
+        <label class="f" for="iNo">№ КП<input type="text" id="iNo"></label>
+      </div>
+      <div class="prow">
+        <label class="f" for="iPr">Цены в PDF<select id="iPr"><option value="with">с НДС</option><option value="without">без НДС</option></select></label>
+        <label class="f" for="iVat">НДС, %<input type="number" id="iVat" value="22" min="0" max="30" step="0.5"></label>
+        <label class="f w" for="iCol">Какой столбец с ценой<select id="iCol"></select></label>
+        <label class="chk" for="iLogi"><input type="checkbox" id="iLogi" checked> Логистика уже в цене</label>
+        <label class="chk" for="iDel"><input type="checkbox" id="iDel"> Отсрочка</label>
+        <label class="f" for="iDays">Дней<input type="number" id="iDays" value="14" min="0" max="365" disabled></label>
+      </div>
+      <p class="hint" id="iInfo"></p>
+      <div class="tw"><table class="tb wide"><thead><tr><th>Взять</th><th>Строка из PDF</th><th>Позиция прайса</th><th>Ед.</th><th>Цена в КП, ₽</th><th>Наценка, %</th></tr></thead><tbody id="iB"></tbody></table></div>
+      <div class="ordfoot"><button type="button" class="btn sm" id="iSave">Сохранить в историю</button><button type="button" class="btn alt sm" id="iSkip">Пропустить файл</button><span class="status" id="iSt" role="status"></span></div>
+    </div>
+    <div id="tblView" hidden>
+      <div class="ordtop"><button type="button" class="btn alt sm" id="tblBack">← К истории</button><b id="tblTitle"></b></div>
+      <div class="cards" id="tblCond"></div>
+      <div class="prow">
+        <label class="f" for="tVat">НДС, %<input type="number" id="tVat" value="22" min="0" max="30" step="0.5"></label>
+        <label class="f w" for="tq">Поиск по позициям<input type="search" id="tq" placeholder="Название позиции"></label>
+      </div>
+      <div class="tw"><table class="tb t1"><thead id="tblH"></thead><tbody id="tblB"></tbody></table></div>
+      <p class="hint" id="tblNote"></p>
+      <div class="ordfoot"><button type="button" class="btn sm" id="tblXls">Скачать Excel</button><span class="status" id="tblSt" role="status"></span></div>
     </div>
     <div id="ordView" hidden>
       <div class="ordtop"><button type="button" class="btn alt sm" id="ordBack">← К истории</button><b id="ordTitle"></b></div>
@@ -758,7 +796,7 @@ function drawKps(){
         h('div', {class:'svr'},
           h('div', {class:'t'}, h('b', {text: fmtDate(r.savedAt)}), h('span', {text: (r.kpNo ? '№ ' + r.kpNo + ' · ' : '') + (r.company && r.client ? r.client : (r.imported ? 'загружено из PDF' : '')) })),
           r.form ? btn('Открыть', () => { applyForm(r.form || {}); showTab('calc'); status('Открыто: ' + labelOf(r) + '.', 'ok'); }) : null,
-          btn('Заказ', () => openOrder(r, null)), btn('Юр. лицо', () => editCo(r, item)), del));
+          btn('Таблица', () => openTable(r)), btn('Заказ', () => openOrder(r, null)), btn('Юр. лицо', () => editCo(r, item)), del));
       ords.forEach(o => { const dd = btn('Удалить', null); sure(dd, async () => { try{ await ORDS.doc(o.id).delete(); }catch(e){} });
         item.append(h('div', {class:'sub'}, h('span', {text: `Заказ от ${fmtDate(o.createdAt)} · ${fmt(o.total || 0)}`}),
           btn('Изменить', () => openOrder(r, o)), btn('Excel', () => orderXls(r, o.lines, o.createdAt)), dd)); });
@@ -853,11 +891,12 @@ function toks(s){
   return out;
 }
 const UNI = []; CATS.forEach(([k,t]) => DATA[k].forEach((x,i) => UNI.push({k, i, val:k+'|'+i, label:itemLabel(k,x), tk:toks(t + ' ' + itemLabel(k,x))})));
-function bestMatch(name){
-  const inv = toks(name); let best = null, bs = 0;
-  UNI.forEach(u => { let a = 0, b = 0; u.tk.forEach(t => { const w = /\d/.test(t) ? 2 : 1; b += w; if(inv.has(t)) a += w; }); const sc = b ? a / b : 0; if(sc > bs){ bs = sc; best = u; } });
-  return bs >= 0.6 ? best.val : '';
+function matchScore(name){
+  const inv = toks(name); let best = null, bs = 0, ba = 0;
+  UNI.forEach(u => { let a = 0, b = 0; u.tk.forEach(t => { const w = /\d/.test(t) ? 2 : 1; b += w; if(inv.has(t)) a += w; }); const sc = b ? a / b : 0; if(sc > bs + 1e-9 || (Math.abs(sc - bs) <= 1e-9 && a > ba)){ bs = sc; ba = a; best = u; } });
+  return {u:best, s:bs};
 }
+function bestMatch(name){ const r = matchScore(name); return r.s >= 0.6 ? r.u.val : ''; }
 const lenFromName = n => { const m = String(n).replace(/(\d),(\d)/g,'$1.$2').match(/(\d+(?:\.\d+)?)\s*(?:м|метр\w*)(?![а-яa-z])/i); return m ? parseFloat(m[1]) : null; };
 const unitNorm = u => { u = String(u || '').toLowerCase(); if(/упак|пач/.test(u)) return 'упак'; if(/компл/.test(u)) return 'компл'; if(/пог|^м\.?$|метр/.test(u)) return 'м'; if(/шт|ед/.test(u)) return 'шт'; return ''; };
 const packOf = (k,i) => { const x = DATA[k][i]; const v = k === 'pan' ? x.q : x.p; return typeof v === 'number' && v > 0 ? v : null; };
@@ -878,10 +917,10 @@ function loadPdfJs(){
 }
 function pdfLines(pages){
   const lines = [];
-  pages.forEach(items => { const its = items.filter(i => String(i.s).trim() !== '').sort((a,b) => (b.y - a.y) || (a.x - b.x)); let cur = null;
-    its.forEach(i => { if(!cur || Math.abs(cur.y - i.y) > 3){ cur = {y:i.y, items:[]}; lines.push(cur); } cur.items.push(i); }); });
+  pages.forEach((items, pg) => { const its = items.filter(i => String(i.s).trim() !== '').sort((a,b) => (b.y - a.y) || (a.x - b.x)); let cur = null;
+    its.forEach(i => { if(!cur || Math.abs(cur.y - i.y) > 3){ cur = {y:i.y, pg, items:[]}; lines.push(cur); } cur.items.push(i); }); });
   return lines.map(l => { const cells = [], items = l.items.map(i => ({t:String(i.s).trim(), x0:i.x, x1:i.x + i.w})); l.items.sort((a,b) => a.x - b.x).forEach(i => { const last = cells[cells.length - 1], t = String(i.s).trim();
-      if(last && i.x - last.x1 < 5){ last.t += (i.x - last.x1 > 1 ? ' ' : '') + t; last.x1 = i.x + i.w; } else cells.push({t, x0:i.x, x1:i.x + i.w}); }); cells.items = items.sort((a,b) => a.x0 - b.x0); return cells; });
+      if(last && i.x - last.x1 < 5){ last.t += (i.x - last.x1 > 1 ? ' ' : '') + t; last.x1 = i.x + i.w; } else cells.push({t, x0:i.x, x1:i.x + i.w}); }); cells.items = items.sort((a,b) => a.x0 - b.x0); cells.y = l.y; cells.pg = l.pg; return cells; });
 }
 function pdfToRows(pages){
   const A = []; let hd = null, tot = false;
@@ -906,13 +945,14 @@ function pdfToRows(pages){
   });
   return A;
 }
-async function pdfFileToRows(file){
+async function pdfFilePages(file){
   const lib = await loadPdfJs(); const doc = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise; const pages = [];
   for(let n = 1; n <= doc.numPages; n++){ const tc = await (await doc.getPage(n)).getTextContent();
     pages.push(tc.items.filter(i => i.str != null).map(i => ({s:i.str, x:i.transform[4], y:i.transform[5], w:i.width || 0}))); }
   if(!pages.some(p => p.some(i => String(i.s).trim()))) throw new Error('В PDF нет текста (похоже на скан). Нужен PDF, из которого можно выделить текст, или Excel.');
-  return pdfToRows(pages);
+  return pages;
 }
+async function pdfFileToRows(file){ return pdfToRows(await pdfFilePages(file)); }
 async function parseInvoice(file){
   const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
   let A; if(isPdf) A = await pdfFileToRows(file); else { const wb = XLSX.read(await file.arrayBuffer(), {type:'array'}); const ws = wb.Sheets[wb.SheetNames[0]];
@@ -1087,6 +1127,168 @@ $('invFile').onchange = async ev => {
   }catch(e){ INV = null; $('pSet').hidden = true; $('pOut').textContent = ''; say(st, e.message || 'Не удалось прочитать файл.', 'err'); }
 };
 ['pKp','pVat','pPr','pDel','pDays'].forEach(id => { $(id).onchange = () => { $('pDays').disabled = !$('pDel').checked; if(INV) renderProfit(); }; });
+
+/* ---------- Таблица условий и прибыли по КП ---------- */
+let TBL = null;
+const eOf = l => { if(!l.k || !DATA[l.k]) return null; const x = DATA[l.k][l.i]; return x && x.e > 0 ? x.e : null; };
+function tblCalc(kp, st){
+  const days = kp.delay || 0, logi = !!kp.logi;
+  return kpLines(kp).map(l => {
+    const e = eOf(l), r = {l, e}; if(e == null) return r;
+    r.mk = (l.p / (e * (logi ? 1.12 : 1) * (1 + 0.001 * days)) - 1) * 100;
+    r.net = l.p / (1 + st); r.logNet = logi ? e * 0.12 / (1 + st) : 0; r.del = l.p * 0.001 * days;
+    r.profit = r.net - e - r.logNet - r.del; r.pp = r.net ? r.profit / r.net * 100 : 0; return r;
+  });
+}
+const TCOLS = ['Позиция','Ед.','Себестоимость (столбец E), ₽','Цена в КП с НДС, ₽','Цена без НДС, ₽','Наценка, %','Логистика без НДС, ₽','Отсрочка, ₽','Прибыль, ₽/ед.','Прибыль, % к цене без НДС'];
+function openTable(kp){
+  TBL = {kp}; $('histView').hidden = true; $('tblView').hidden = false; $('tq').value = ''; say($('tblSt'), '');
+  $('tblTitle').textContent = `${labelOf(kp)} · КП от ${kp.imported ? new Date(kp.savedAt).toLocaleDateString('ru-RU') : fmtDate(kp.savedAt)}`; drawTable();
+}
+function condOf(kp){
+  const d = kp.delay || 0;
+  return [['Клиент', kp.client || '—'], ['Юр. лицо', kp.company || '—'], ['Дата КП', kp.imported ? new Date(kp.savedAt).toLocaleDateString('ru-RU') : fmtDate(kp.savedAt)], ['№ КП', kp.kpNo || '—'],
+    ['Отсрочка платежа', d > 0 ? d + ' дн. (+' + String((d * 0.1).toFixed(1)).replace('.',',') + '% к цене)' : 'нет'], ['Логистика', kp.logi ? 'в цене (+12%)' : 'не включена'],
+    ['Источник', kp.imported ? 'загружено из PDF' + (kp.pdfName ? ' (' + kp.pdfName + ')' : '') : 'выставлено в приложении']];
+}
+function drawTable(){
+  if(!TBL) return; const kp = TBL.kp, st = (nv($('tVat').value) ?? 22) / 100, R = tblCalc(kp, st), q = $('tq').value.trim().toLowerCase();
+  const cond = $('tblCond'); cond.textContent = '';
+  condOf(kp).forEach(([a,b]) => cond.append(h('div', {class:'card'}, h('span', {text:a}), h('b', {text:b}))));
+  const ok = R.filter(r => r.e != null), avg = f => ok.length ? ok.reduce((a,r) => a + f(r), 0) / ok.length : 0;
+  cond.append(h('div', {class:'card'}, h('span', {text:'Средняя наценка по позициям'}), h('b', {text:pct(avg(r => r.mk))})),
+    h('div', {class:'card ' + (avg(r => r.profit) < 0 ? 'neg' : 'pos')}, h('span', {text:'Средняя прибыль на единицу'}), h('b', {text:fmt(avg(r => r.profit)) + ' (' + pct(avg(r => r.pp)) + ')'})));
+  const th = $('tblH'); th.textContent = ''; th.append(h('tr', null, TCOLS.map(t => h('th', {text:t}))));
+  const tb = $('tblB'); tb.textContent = ''; let g = null, gRow = null, vis = 0;
+  const flush = () => { if(gRow) gRow.hidden = !vis; };
+  R.forEach(r => { const l = r.l;
+    if(l.g !== g){ flush(); g = l.g; vis = 0; gRow = h('tr', {class:'grp'}, h('td', {colspan:TCOLS.length, text:g})); tb.append(gRow); }
+    const hide = !!q && !(l.g + ' ' + l.n).toLowerCase().includes(q); if(!hide) vis++;
+    const c = (v, f) => h('td', {class:'r', text: v == null ? '—' : f(v)});
+    tb.append(h('tr', {class: r.e == null ? 'excl' : (r.profit <= 0 ? 'negr' : ''), hidden: hide}, h('td', {text:l.n}), h('td', {text:l.u}), c(r.e, fmt), c(l.p, fmt), c(r.net, fmt), c(r.mk, pct), c(r.logNet, fmt), c(r.del, fmt),
+      h('td', {class:'r b', text: r.e == null ? '—' : fmt(r.profit)}), c(r.pp, pct))); });
+  flush();
+  const nof = R.length - ok.length;
+  $('tblNote').textContent = 'Себестоимость берётся из столбца E текущего прайса. Наценка = цена КП ÷ (себестоимость × 1,12 при логистике × (1 + 0,1% × дней отсрочки)) − 1. Прибыль = цена без НДС − себестоимость − логистика без НДС (12% от себестоимости) − отсрочка (0,1% в день от цены с НДС). Все суммы на единицу КП (пог. м или шт.).' + (nof ? ` Позиций без себестоимости в прайсе: ${nof}.` : '');
+}
+$('tVat').oninput = drawTable; $('tq').oninput = drawTable;
+$('tblBack').onclick = () => { TBL = null; $('tblView').hidden = true; $('histView').hidden = false; };
+$('tblXls').onclick = () => {
+  if(!TBL) return; const kp = TBL.kp, st = (nv($('tVat').value) ?? 22) / 100, R = tblCalc(kp, st), f = v => v == null ? '' : rnd(v);
+  const rows = [['Условия и цены по КП АргументПласт'], ...condOf(kp), ['НДС', (st * 100) + '%'], [], TCOLS];
+  let g = null; R.forEach(r => { const l = r.l; if(l.g !== g){ g = l.g; rows.push([g]); }
+    rows.push([l.n, l.u, f(r.e), f(l.p), f(r.net), f(r.mk), f(r.logNet), f(r.del), f(r.profit), f(r.pp)]); });
+  saveFile(`Таблица_КП_${safeName(labelOf(kp))}.xlsx`, xlsBlob([['Таблица КП', rows, [44,9,18,16,15,11,16,12,14,18]]])).then(r => say($('tblSt'), r === 'ok' ? 'Excel сохранён.' : 'Сохранение отменено.', r === 'ok' ? 'ok' : ''))
+    .catch(e => say($('tblSt'), errText(e), 'err'));
+};
+
+/* ---------- Загрузка старых КП из PDF ---------- */
+const NUMRE = /^-?\d[\d\s ]*([.,]\d+)?$/, UNITRE = /^(шт|пог\.?\s*м|м\.?\s*п|м|компл|упак|пач|кг|м2|м²)\.?$/i;
+const numCell = t => NUMRE.test(String(t).trim()) ? parseFloat(String(t).replace(/[\s ]/g,'').replace(',','.')) : null;
+function kpFromPages(pages, fname){
+  const L = pdfLines(pages), full = L.map(c => c.map(x => x.t).join(' '));
+  let cols = [], rows = [], head = '', prev = null;
+  const hdrWord = /наименов|позиц|товар|продукц|артикул|номенклат|описан|изделие/i;
+  L.forEach((cells, li) => {
+    const txt = cells.map(c => c.t), line = full[li];
+    if(txt.some(t => /^(цена|стоимост)/i.test(t)) && txt.some(t => hdrWord.test(t))){
+      cols = cells.filter(c => /цен|стоимост/i.test(c.t)).map(c => ({t:c.t, cx:(c.x0 + c.x1) / 2, x1:c.x1})); prev = null; return; }
+    if(/(^|\s)(итого|всего|в том числе|ндс\b|скидк|отсрочк|условия|действитель|доставк|реквизит|тел\.|e-?mail|www\.|стр\.)/i.test(line)){ prev = null; return; }
+    const nums = cells.map((c,j) => ({c, j, v:numCell(c.t)})).filter(x => x.v != null);
+    const texts = cells.filter(c => numCell(c.t) == null && /[A-Za-zА-Яа-яЁё]/.test(c.t)), unit = (texts.find(c => UNITRE.test(c.t.trim())) || {}).t || '';
+    const nameT = texts.filter(c => !UNITRE.test(c.t.trim())).map(c => c.t).join(' ').replace(/\s+/g,' ').trim();
+    let prices = [];
+    if(cols.length) prices = cols.map(col => { let best = null, bd = 60; nums.forEach(n => { const d = Math.min(Math.abs((n.c.x0 + n.c.x1) / 2 - col.cx), Math.abs(n.c.x1 - col.x1)); if(d < bd){ bd = d; best = n.v; } }); return best; });
+    else { const last = nums.filter(n => n.v > 0).pop(); prices = [last ? last.v : null]; }
+    if(prices.some(v => v != null && v > 0) && nameT.length >= 3){
+      prev = {name:nameT, heading:head, unit, prices, y:cells.y, pg:cells.pg}; rows.push(prev); return; }
+    if(!nums.length && nameT){
+      if(prev && prev.pg === cells.pg && prev.y - cells.y <= 15 && /^[а-яa-z(,\-–]/.test(nameT)){ prev.name += ' ' + nameT; return; }
+      if(nameT.length < 70){ head = nameT; } prev = null; } else prev = null;
+  });
+  const all = full.join(' \n '), pick = re => { const m = all.match(re); return m ? m : null; };
+  let company = '';
+  for(const line of full){ if(/аргумент/i.test(line)) continue; const m = line.match(/(?:^|[\s,;])(ИП|ООО|АО|ЗАО|ПАО|ОАО)\s+[«"“]?([A-ZА-ЯЁ][A-Za-zА-Яа-яЁё0-9\-]*(?:\s+[A-ZА-ЯЁ][A-Za-zА-Яа-яЁё0-9\-]*){0,2})/);
+    if(m){ company = m[1] + ' ' + m[2].trim(); break; } }
+  const dm = pick(/(\d{1,2})\.(\d{1,2})\.(\d{4})/), dateMs = dm ? new Date(+dm[3], +dm[2] - 1, +dm[1], 12).getTime() : 0;
+  const nm = pick(/КП\s*(?:№|N)?\s*([A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9\-\/]*\d[A-Za-zА-Яа-я0-9\-\/]*)/) || pick(/№\s*([A-Za-zА-Яа-я0-9\-\/]*\d[A-Za-zА-Яа-я0-9\-\/]*)/);
+  const dl = pick(/отсрочк[а-я]*[^\d]{0,40}(\d{1,3})/i);
+  const colName = cols.map(c => c.t);
+  return {rows, cols:colName, company, dateMs, kpNo: nm ? nm[1] : '', days: dl ? +dl[1] : 0, logi: !/без\s+логистик|самовывоз/i.test(all),
+    vatWith: !(colName.some(t => /без\s*ндс/i.test(t)) && !colName.some(t => /с\s*ндс/i.test(t))), base: fname.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').trim()};
+}
+let IMP = null;
+function impMarkup(r, o){ if(!r.m || !(r.gross > 0)) return null; const [k,i] = r.m.split('|'), e = DATA[k][+i].e; if(!(e > 0)) return null;
+  return (r.gross / (e * (o.logi ? 1.12 : 1) * (1 + 0.001 * o.days)) - 1) * 100; }
+function impOpts(){ return {logi: $('iLogi').checked, days: $('iDel').checked ? Math.max(0, Math.round(nv($('iDays').value) || 0)) : 0, st: (nv($('iVat').value) ?? 22) / 100, with: $('iPr').value === 'with'}; }
+function impRowUpd(r, tr){ const o = impOpts(); r.gross = r.price > 0 ? (o.with ? r.price : r.price * (1 + o.st)) : 0; const m = impMarkup(r, o);
+  tr.querySelector('.mk2').textContent = m == null ? '—' : pct(m); tr.classList.toggle('off', !r.on);
+  tr.querySelector('.un').textContent = r.m ? unitOf(r.m.split('|')[0]) : (unitNorm(r.unit) === 'м' ? 'пог. м' : 'шт'); }
+function impApplyCol(){ const ci = +$('iCol').value || 0;
+  IMP.rows.forEach(r => { const v = r.prices[ci]; r.price = v != null && v > 0 ? v : 0; });
+  impDraw(); }
+function impDraw(){
+  const body = $('iB'); body.textContent = '';
+  IMP.rows.forEach(r => { const tr = h('tr', null);
+    const on = h('input', {type:'checkbox', checked: r.on, 'aria-label':'Взять позицию'}), pin = h('input', {type:'number', class:'pr', min:'0', step:'any', inputmode:'decimal', value: r.price || ''}),
+      ms = matchSelect(r.m, () => { r.m = ms.value; if(r.m && r.price > 0) { r.on = true; on.checked = true; } impRowUpd(r, tr); });
+    on.onchange = () => { r.on = on.checked; impRowUpd(r, tr); }; pin.oninput = () => { r.price = nv(pin.value) || 0; impRowUpd(r, tr); };
+    tr.append(h('td', null, on), h('td', {text:r.name}), h('td', null, ms), h('td', {class:'un'}), h('td', null, pin), h('td', {class:'r mk2'})); body.append(tr); impRowUpd(r, tr); });
+  const n = IMP.rows.filter(r => r.on).length; $('iInfo').textContent = `Распознано строк: ${IMP.rows.length}, из них сопоставлено с прайсом: ${IMP.rows.filter(r => r.m).length}. Будет сохранено: ${n}. Если наценка получилась странной (например, вдвое больше обычной), проверьте цену: в КП она могла быть за изделие целиком, а в приложении цена за пог. м.`;
+}
+['iLogi','iDel','iDays','iVat','iPr'].forEach(id => { $(id).onchange = $(id).oninput = () => { if(!IMP) return; $('iDays').disabled = !$('iDel').checked; impDraw(); }; });
+$('iCol').onchange = () => { if(IMP) impApplyCol(); };
+function impPrepare(parsed, f){
+  const p = parsed; IMP.cur = p; IMP.rows = p.rows.map(r => { const a = matchScore(r.name), b = r.heading ? matchScore(r.heading + ' ' + r.name) : {s:0}, m = Math.max(a.s, b.s) >= 0.6 ? (b.s > a.s ? b.u.val : a.u.val) : '';
+    return {name:r.name, heading:r.heading, unit:r.unit, prices:r.prices, m, on:false, price:0}; });
+  $('iClient').value = p.company || p.base; $('iCo').value = p.company || ''; $('iNo').value = p.kpNo;
+  const d = p.dateMs ? new Date(p.dateMs) : new Date(f.lastModified || Date.now()); $('iDate').value = d.toLocaleDateString('ru-RU');
+  $('iPr').value = p.vatWith ? 'with' : 'without'; $('iLogi').checked = p.logi; $('iDel').checked = p.days > 0; $('iDays').value = p.days || 14; $('iDays').disabled = !(p.days > 0);
+  const sel = $('iCol'); sel.textContent = ''; const cn = p.cols.length ? p.cols : ['Последнее число в строке']; cn.forEach((t,i) => sel.append(h('option', {value:i, text:t})));
+  let def = cn.findIndex(t => /с\s*ндс/i.test(t)); if(def < 0) def = cn.length - 1; sel.value = def;
+  IMP.rows.forEach(r => { const v = r.prices[def]; r.price = v != null && v > 0 ? v : 0; r.on = !!r.m && r.price > 0; });
+  $('impTitle').textContent = `${f.name} (${IMP.i + 1} из ${IMP.files.length})`; say($('iSt'), '');
+  $('histView').hidden = true; $('impView').hidden = false; impDraw();
+}
+function formFromLines(lines, o){
+  const f = {client:o.client, company:o.company, days: o.delay > 0 ? String(o.delay) : '14', delay: o.delay > 0, logi: !!o.logi}, by = {};
+  SECTIONS.forEach(([k]) => f['sec_' + k] = false);
+  CATS.forEach(([k,,d]) => { f['cat_' + k] = String(d); DATA[k].forEach((_,i) => { f[`it_${k}_${i}`] = ''; }); });
+  lines.forEach(l => { if(!l.k || !DATA[l.k]) return; f['sec_' + SEC_OF[l.k]] = true; const e = DATA[l.k][l.i].e; if(!(e > 0)) return;
+    const m = (l.p / (e * (o.logi ? 1.12 : 1) * (1 + 0.001 * (o.delay || 0))) - 1) * 100; (by[l.k] = by[l.k] || []).push([l.i, Math.round(m * 10000) / 10000]); });
+  Object.entries(by).forEach(([k, arr]) => { const cnt = {}; arr.forEach(([,m]) => { const s = m.toFixed(2); cnt[s] = (cnt[s] || 0) + 1; });
+    const mode = Object.entries(cnt).sort((a,b) => b[1] - a[1])[0][0]; f['cat_' + k] = mode;
+    arr.forEach(([i,m]) => { f[`it_${k}_${i}`] = Math.abs(m - parseFloat(mode)) < 0.015 ? '' : String(m); }); });
+  return f;
+}
+async function impNext(){
+  while(IMP && IMP.i < IMP.files.length){
+    const f = IMP.files[IMP.i];
+    try{ say($('impSt'), `Читаю ${f.name} (${IMP.i + 1} из ${IMP.files.length})…`); const pages = await pdfFilePages(f), parsed = kpFromPages(pages, f.name);
+      if(!parsed.rows.length) throw new Error('не нашёл строк с ценами');
+      say($('impSt'), ''); impPrepare(parsed, f); return; }
+    catch(e){ IMP.fail.push(`${f.name}: ${e.message || e}`); IMP.i++; }
+  }
+  const msg = IMP ? `Сохранено КП: ${IMP.saved}.` + (IMP.fail.length ? ' Не удалось прочитать: ' + IMP.fail.join('; ') : '') : ''; const bad = IMP && IMP.fail.length;
+  IMP = null; $('impView').hidden = true; $('histView').hidden = false; $('impFile').value = ''; say($('impSt'), msg, bad ? 'err' : 'ok');
+}
+$('impFile').onchange = ev => { const fs = [...ev.target.files]; if(!fs.length) return;
+  if(!DB){ say($('impSt'), 'Облачное хранилище недоступно: загрузить некуда.', 'err'); return; }
+  IMP = {files:fs, i:0, saved:0, fail:[], rows:[]}; impNext(); };
+$('impBack').onclick = () => { IMP = null; $('impView').hidden = true; $('histView').hidden = false; $('impFile').value = ''; say($('impSt'), 'Загрузка отменена.'); };
+$('iSkip').onclick = () => { IMP.i++; impNext(); };
+$('iSave').onclick = async () => {
+  const o = impOpts(), st = $('iSt'), rows = IMP.rows.filter(r => r.on && r.price > 0); if(!rows.length){ say(st, 'Отметьте хотя бы одну позицию с ценой.', 'err'); return; }
+  const client = $('iClient').value.trim() || $('iCo').value.trim(); if(!client){ say(st, 'Впишите клиента или юр. лицо.', 'err'); return; }
+  const dm = $('iDate').value.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/), savedAt = dm ? new Date(+dm[3], +dm[2] - 1, +dm[1], 12).getTime() : Date.now();
+  const lines = rows.map(r => { const p = rnd(r.gross);
+    if(r.m){ const [k,i] = r.m.split('|'); return {k, i:+i, n:UNI.find(u => u.val === r.m).label, g:CAT_T[k], u:unitOf(k), p}; }
+    return {k:'', i:-1, n:r.name, g:'Прочее (нет в прайсе)', u: unitNorm(r.unit) === 'м' ? 'пог. м' : 'шт', p}; });
+  const company = $('iCo').value.trim(), f = IMP.files[IMP.i];
+  try{ await KPS.doc('kpi' + Date.now().toString(36) + IMP.i).set({client, company, savedAt, kpNo:$('iNo').value.trim(), imported:true, pdfName:f.name, form: formFromLines(lines, {client, company, delay:o.days, logi:o.logi}), lines, delay:o.days, logi:o.logi});
+    IMP.saved++; IMP.i++; impNext(); }
+  catch(e){ say(st, 'Не удалось сохранить: ' + (e.message || e.code || e), 'err'); }
+};
 
 /* ---------- Облако ---------- */
 async function initCloud(){
