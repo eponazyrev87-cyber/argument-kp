@@ -241,6 +241,13 @@ table.tb td input.pr{width:96px}table.tb td input.nm{width:150px}table.tb td.mk2
     <div id="tblView" hidden>
       <div class="ordtop"><button type="button" class="btn alt sm" id="tblBack">← К истории</button><b id="tblTitle"></b></div>
       <div class="cards" id="tblCond"></div>
+      <div class="prow" id="tEdit">
+        <label class="f chk" for="tLogi"><input type="checkbox" id="tLogi"> Логистика в цене (+12%)</label>
+        <label class="f" for="tDays">Отсрочка, дней<input type="number" id="tDays" min="0" max="365" step="1" value="0"></label>
+        <label class="f" for="tAll">Наценка на все, %<input type="number" id="tAll" step="0.5" placeholder="например 30"></label>
+        <button type="button" class="btn sm" id="tAllGo">Применить ко всем</button>
+        <button type="button" class="btn alt sm" id="tReset">Сбросить правки</button>
+      </div>
       <div class="prow">
         <label class="f" for="tVat">НДС, %<input type="number" id="tVat" value="22" min="0" max="30" step="0.5"></label>
         <label class="f w" for="tEv">Расчёт прибыли<select id="tEv"><option value="with">НДС не вынимать (столбец E уже с НДС)</option><option value="without">вынимать НДС из цены (E без НДС)</option></select></label>
@@ -248,7 +255,7 @@ table.tb td input.pr{width:96px}table.tb td input.nm{width:150px}table.tb td.mk2
       </div>
       <div class="tw"><table class="tb t1"><thead id="tblH"></thead><tbody id="tblB"></tbody></table></div>
       <p class="hint" id="tblNote"></p>
-      <div class="ordfoot"><button type="button" class="btn sm" id="tblXls">Скачать Excel</button><span class="status" id="tblSt" role="status"></span></div>
+      <div class="ordfoot"><button type="button" class="btn sm" id="tblXls">Скачать Excel</button><button type="button" class="btn alt sm" id="tblSave">Сохранить в этот КП</button><button type="button" class="btn alt sm" id="tblCopy">Сохранить как новый КП</button><span class="status" id="tblSt" role="status"></span></div>
     </div>
     <div id="ordView" hidden>
       <div class="ordtop"><button type="button" class="btn alt sm" id="ordBack">← К истории</button><b id="ordTitle"></b></div>
@@ -1142,50 +1149,85 @@ $('invFile').onchange = async ev => {
 /* ---------- Таблица условий и прибыли по КП ---------- */
 let TBL = null;
 const eOf = l => { if(l.ce > 0) return l.ce; if(!l.k || !DATA[l.k]) return null; const x = DATA[l.k][l.i]; return x && x.e > 0 ? x.e : null; };
-function tblCalc(kp, st, ev){
-  const days = kp.delay || 0, logi = !!kp.logi;
-  return kpLines(kp).map(l => {
-    const e = eOf(l), r = {l, e}; if(e == null) return r;
-    r.mk = (l.p / (e * costK(logi, days)) - 1) * 100;
-    const sv = ev ? 0 : st; r.net = l.p / (1 + sv); r.logNet = logi ? e * 0.12 / (1 + sv) : 0; r.del = e * 0.001 * days;
-    r.profit = r.net - e - r.logNet - r.del; r.pp = r.net ? r.profit / r.net * 100 : 0; return r;
-  });
+const costKw = () => costK(TBL.w.logi, TBL.w.days);
+const priceFrom = (e, mk) => rnd(e * (1 + mk / 100) * costKw());
+function tblInit(kp){
+  const days = kp.delay || 0, logi = !!kp.logi, lines = kpLines(kp).map(l => ({...l}));
+  TBL = {kp, w:{logi, days, lines}, orig:{logi, days, lines:lines.map(l => ({...l}))}};
+  lines.forEach(l => { const e = eOf(l); l.mk = e ? (l.p / (e * costK(logi, days)) - 1) * 100 : null; });
 }
+function tblCalcRow(l, st, ev){
+  const e = eOf(l), r = {l, e}; if(e == null) return r;
+  const logi = TBL.w.logi, days = TBL.w.days, sv = ev ? 0 : st;
+  r.mk = (l.p / (e * costK(logi, days)) - 1) * 100;
+  r.net = l.p / (1 + sv); r.logNet = logi ? e * 0.12 / (1 + sv) : 0; r.del = e * 0.001 * days;
+  r.profit = r.net - e - r.logNet - r.del; r.pp = r.net ? r.profit / r.net * 100 : 0; return r;
+}
+const tblCalc = (st, ev) => TBL.w.lines.map(l => tblCalcRow(l, st, ev));
 const TCOLS = ['Позиция','Ед.','Себестоимость (столбец E), ₽','Цена в КП, ₽','Цена для расчёта прибыли, ₽','Наценка, %','Логистика без НДС, ₽','Отсрочка, ₽','Прибыль, ₽/ед.','Прибыль, % к цене'];
 function openTable(kp){
-  TBL = {kp}; $('histView').hidden = true; $('tblView').hidden = false; $('tq').value = ''; say($('tblSt'), '');
+  tblInit(kp); $('tLogi').checked = TBL.w.logi; $('tDays').value = TBL.w.days; $('tAll').value = ''; $('histView').hidden = true; $('tblView').hidden = false; $('tq').value = ''; say($('tblSt'), '');
   $('tblTitle').textContent = `${labelOf(kp)} · КП от ${kp.imported ? new Date(kp.savedAt).toLocaleDateString('ru-RU') : fmtDate(kp.savedAt)}`; drawTable();
 }
 function condOf(kp){
-  const d = kp.delay || 0;
+  const d = TBL && TBL.kp === kp ? TBL.w.days : (kp.delay || 0); kp = TBL && TBL.kp === kp ? {...kp, logi:TBL.w.logi} : kp;
   return [['Клиент', kp.client || '—'], ['Юр. лицо', kp.company || '—'], ['Дата КП', kp.imported ? new Date(kp.savedAt).toLocaleDateString('ru-RU') : fmtDate(kp.savedAt)], ['№ КП', kp.kpNo || '—'],
     ['Отсрочка платежа', d > 0 ? d + ' дн. (+' + String((d * 0.1).toFixed(1)).replace('.',',') + '% к себестоимости)' : 'нет'], ['Логистика', kp.logi ? 'в цене (+12% к себестоимости)' : 'не включена'],
     ['Источник', kp.imported ? 'загружено из PDF' + (kp.pdfName ? ' (' + kp.pdfName + ')' : '') : 'выставлено в приложении']];
 }
-function drawTable(){
-  if(!TBL) return; const kp = TBL.kp, st = (nv($('tVat').value) ?? 22) / 100, R = tblCalc(kp, st, $('tEv').value === 'with'), q = $('tq').value.trim().toLowerCase();
-  const cond = $('tblCond'); cond.textContent = '';
-  condOf(kp).forEach(([a,b]) => cond.append(h('div', {class:'card'}, h('span', {text:a}), h('b', {text:b}))));
-  const ok = R.filter(r => r.e != null), avg = f => ok.length ? ok.reduce((a,r) => a + f(r), 0) / ok.length : 0;
+function tblSums(){
+  const st = (nv($('tVat').value) ?? 22) / 100, ev = $('tEv').value === 'with', R = tblCalc(st, ev), ok = R.filter(r => r.e != null), avg = f => ok.length ? ok.reduce((a,r) => a + f(r), 0) / ok.length : 0;
+  return {st, ev, R, ok, avg};
+}
+function tblCards(){
+  const {avg} = tblSums(), cond = $('tblCond'); cond.textContent = '';
+  condOf(TBL.kp).forEach(([a,b]) => cond.append(h('div', {class:'card'}, h('span', {text:a}), h('b', {text:b}))));
   cond.append(h('div', {class:'card'}, h('span', {text:'Средняя наценка по позициям'}), h('b', {text:pct(avg(r => r.mk))})),
     h('div', {class:'card ' + (avg(r => r.profit) < 0 ? 'neg' : 'pos')}, h('span', {text:'Средняя прибыль на единицу'}), h('b', {text:fmt(avg(r => r.profit)) + ' (' + pct(avg(r => r.pp)) + ')'})));
+}
+function tblRowCells(tr, l){
+  const st = (nv($('tVat').value) ?? 22) / 100, r = tblCalcRow(l, st, $('tEv').value === 'with'), set = (k, v) => { tr.querySelector('.' + k).textContent = v; };
+  if(r.e == null){ tr.className = 'excl'; return; }
+  set('c-net', fmt(r.net)); set('c-log', fmt(r.logNet)); set('c-del', fmt(r.del)); set('c-pr', fmt(r.profit)); set('c-pp', pct(r.pp));
+  tr.className = r.profit <= 0 ? 'negr' : '';
+}
+function drawTable(){
+  if(!TBL) return; const {R} = tblSums(), q = $('tq').value.trim().toLowerCase();
+  tblCards();
   const th = $('tblH'); th.textContent = ''; th.append(h('tr', null, TCOLS.map(t => h('th', {text:t}))));
   const tb = $('tblB'); tb.textContent = ''; let g = null, gRow = null, vis = 0;
   const flush = () => { if(gRow) gRow.hidden = !vis; };
   R.forEach(r => { const l = r.l;
     if(l.g !== g){ flush(); g = l.g; vis = 0; gRow = h('tr', {class:'grp'}, h('td', {colspan:TCOLS.length, text:g})); tb.append(gRow); }
     const hide = !!q && !(l.g + ' ' + l.n).toLowerCase().includes(q); if(!hide) vis++;
-    const c = (v, f) => h('td', {class:'r', text: v == null ? '—' : f(v)});
-    tb.append(h('tr', {class: r.e == null ? 'excl' : (r.profit <= 0 ? 'negr' : ''), hidden: hide}, h('td', {text:l.n}), h('td', {text:l.u}), c(r.e, fmt), c(l.p, fmt), c(r.net, fmt), c(r.mk, pct), c(r.logNet, fmt), c(r.del, fmt),
-      h('td', {class:'r b', text: r.e == null ? '—' : fmt(r.profit)}), c(r.pp, pct))); });
+    const c = (cls, v, f) => h('td', {class:'r ' + cls, text: v == null ? '—' : f(v)});
+    const tr = h('tr', {hidden: hide}, h('td', {text:l.n}), h('td', {text:l.u}), c('c-e', r.e, fmt));
+    const pin = h('input', {type:'number', min:'0', step:'0.01', inputmode:'decimal', value:String(l.p), 'aria-label':'Цена в КП'});
+    const min = r.e == null ? null : h('input', {type:'number', step:'0.1', inputmode:'decimal', value:String(rnd(r.mk)), 'aria-label':'Наценка'});
+    pin.oninput = () => { const v = nv(pin.value); if(v == null || v < 0) return; l.p = v; if(r.e != null){ l.mk = (v / (r.e * costKw()) - 1) * 100; min.value = String(rnd(l.mk)); } tblRowCells(tr, l); tblCards(); };
+    if(min) min.oninput = () => { const v = nv(min.value); if(v == null) return; l.mk = v; l.p = priceFrom(r.e, v); pin.value = String(l.p); tblRowCells(tr, l); tblCards(); };
+    tr.append(h('td', null, pin), c('c-net', r.net, fmt), h('td', null, min || h('span', {text:'—'})), c('c-log', r.logNet, fmt), c('c-del', r.del, fmt), h('td', {class:'r b c-pr', text: r.e == null ? '—' : fmt(r.profit)}), c('c-pp', r.pp, pct));
+    tr.className = r.e == null ? 'excl' : (r.profit <= 0 ? 'negr' : ''); tb.append(tr); });
   flush();
-  const nof = R.length - ok.length;
-  $('tblNote').textContent = 'Себестоимость берётся из столбца E текущего прайса. База = себестоимость × (1 + 12% логистики + 0,1% × дней отсрочки). Цена КП = база × (1 + наценка), поэтому наценка = цена КП ÷ база − 1. Прибыль = цена КП − себестоимость − логистика (12% от себестоимости) − отсрочка (0,1% в день от себестоимости), то есть прибыль равна наценке на базу. НДС не вынимается, потому что он уже сидит в себестоимости (столбец E); переключатель «Расчёт прибыли» позволяет вынуть НДС из цены. Все суммы на единицу КП (пог. м или шт.).' + (nof ? ` Позиций без себестоимости в прайсе: ${nof}.` : '');
+  const nof = R.length - R.filter(r => r.e != null).length;
+  $('tblNote').textContent = 'Меняйте цену в КП или наценку: вторая величина и прибыль пересчитываются сразу. Себестоимость берётся из столбца E прайса. База = себестоимость × (1 + 12% логистики + 0,1% × дней отсрочки), цена КП = база × (1 + наценка). Переключатели логистики и отсрочки сохраняют наценку и пересчитывают цены. Прибыль = цена КП − себестоимость − логистика − отсрочка.' + (nof ? ` Позиций без себестоимости: ${nof} (не считаются).` : '');
 }
+function tblRecalcAll(){ const l = TBL.w; l.lines.forEach(x => { const e = eOf(x); if(e && x.mk != null) x.p = priceFrom(e, x.mk); }); drawTable(); }
+$('tLogi').onchange = () => { TBL.w.logi = $('tLogi').checked; tblRecalcAll(); };
+$('tDays').oninput = () => { TBL.w.days = Math.max(0, Math.round(nv($('tDays').value) || 0)); tblRecalcAll(); };
+$('tAllGo').onclick = () => { const v = nv($('tAll').value); if(v == null) return; TBL.w.lines.forEach(x => { if(eOf(x)){ x.mk = v; } }); tblRecalcAll(); };
+$('tReset').onclick = () => { TBL.w = {logi:TBL.orig.logi, days:TBL.orig.days, lines:TBL.orig.lines.map(l => ({...l}))}; TBL.w.lines.forEach(l => { const e = eOf(l); l.mk = e ? (l.p / (e * costKw()) - 1) * 100 : null; }); $('tLogi').checked = TBL.w.logi; $('tDays').value = TBL.w.days; $('tAll').value = ''; drawTable(); say($('tblSt'), 'Правки сброшены.'); };
+const tblPayload = () => TBL.w.lines.map(l => { const o = {...l}; delete o.mk; return o; });
+$('tblSave').onclick = async () => { if(!TBL || !KPS) return;
+  try{ await KPS.doc(TBL.kp.id).update({lines:tblPayload(), delay:TBL.w.days, logi:TBL.w.logi}); TBL.kp.lines = tblPayload(); TBL.kp.delay = TBL.w.days; TBL.kp.logi = TBL.w.logi;
+    TBL.orig = {logi:TBL.w.logi, days:TBL.w.days, lines:tblPayload()}; say($('tblSt'), 'Изменения сохранены в этот КП.', 'ok'); }catch(e){ say($('tblSt'), 'Не удалось сохранить: ' + (e.message || e.code || e), 'err'); } };
+$('tblCopy').onclick = async () => { if(!TBL || !KPS) return; const k = TBL.kp;
+  try{ await KPS.doc('kpc' + Date.now().toString(36)).set({client:k.client || '', company:k.company || '', savedAt:Date.now(), kpNo:k.kpNo || '', imported:!!k.imported, pdfName:k.pdfName || '', form:k.form || {}, lines:tblPayload(), delay:TBL.w.days, logi:TBL.w.logi});
+    say($('tblSt'), 'Сохранено как новый КП в «Истории КП».', 'ok'); }catch(e){ say($('tblSt'), 'Не удалось сохранить: ' + (e.message || e.code || e), 'err'); } };
 $('tVat').oninput = drawTable; $('tEv').onchange = drawTable; $('tq').oninput = drawTable;
 $('tblBack').onclick = () => { TBL = null; $('tblView').hidden = true; $('histView').hidden = false; };
 $('tblXls').onclick = () => {
-  if(!TBL) return; const kp = TBL.kp, st = (nv($('tVat').value) ?? 22) / 100, R = tblCalc(kp, st, $('tEv').value === 'with'), f = v => v == null ? '' : rnd(v);
+  if(!TBL) return; const kp = TBL.kp, st = (nv($('tVat').value) ?? 22) / 100, R = tblCalc(st, $('tEv').value === 'with'), f = v => v == null ? '' : rnd(v);
   const rows = [['Условия и цены по КП АргументПласт'], ...condOf(kp), ['НДС', (st * 100) + '%'], ['Расчёт прибыли', $('tEv').value === 'with' ? 'НДС не вынимается (E с НДС)' : 'НДС вынимается из цены'], [], TCOLS];
   let g = null; R.forEach(r => { const l = r.l; if(l.g !== g){ g = l.g; rows.push([g]); }
     rows.push([l.n, l.u, f(r.e), f(l.p), f(r.net), f(r.mk), f(r.logNet), f(r.del), f(r.profit), f(r.pp)]); });
